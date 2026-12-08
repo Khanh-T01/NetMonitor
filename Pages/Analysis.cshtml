@@ -1,0 +1,264 @@
+﻿@page
+@model NetMonitor.Pages.AnalysisModel
+@using NetMonitor.Analysis
+@using NetMonitor.Core.Models
+@using System.Globalization
+@{
+    Layout = "_AnalysisLayout";
+    ViewData["Title"] = "Phân tích sự cố";
+
+    var devices = Model.Snapshot.Devices;
+    var edges = Model.Snapshot.Graph.Edges.OrderBy(e => e.Id, StringComparer.Ordinal).ToList();
+    var online = devices.Count(d => d.Status == DeviceStatus.Reachable);
+    var offline = devices.Count(d => d.Status == DeviceStatus.Unreachable);
+    var impactedCount = Model.ViewReport?.ImpactedDevices.Count ?? 0;
+    var viewIds = Model.ViewReport?.ImpactedDevices.Select(d => d.DeviceId).ToHashSet() ?? new HashSet<string>();
+}
+
+<link rel="stylesheet" href="~/css/analysis-dashboard.css" asp-append-version="true" />
+
+<div class="ad-page">
+    <main class="ad-main">
+
+        <h1 class="ad-h1">Phân tích sự cố</h1>
+        <p class="ad-sub">Fault Analysis · Dữ liệu mẫu · Nguồn giám sát: <strong>@Model.NameOf(Model.Source)</strong></p>
+
+        <div class="ad-stats">
+            <div class="ad-card ad-stat"><div class="ad-stat-label">Tổng thiết bị</div><div class="ad-stat-value">@devices.Count</div></div>
+            <div class="ad-card ad-stat"><div class="ad-stat-label">Online</div><div class="ad-stat-value ok">@online</div></div>
+            <div class="ad-card ad-stat"><div class="ad-stat-label">Offline</div><div class="ad-stat-value bad">@offline</div></div>
+            <div class="ad-card ad-stat"><div class="ad-stat-label">Bị ảnh hưởng (theo mô hình)</div><div class="ad-stat-value warn">@impactedCount</div></div>
+        </div>
+
+        <div class="ad-note">
+            Kết quả chỉ là <strong>nguyên nhân nghi vấn</strong> dựa trên sơ đồ mạng nhập thủ công (có thể đã lỗi thời), không phải kết luận
+            chắc chắn về hỏng hóc phần cứng. Mô phỏng chỉ chạy trên bản sao trong bộ nhớ, không tác động mạng thật.
+        </div>
+
+        <form method="get" class="ad-card">
+            <div class="ad-card-title">Thiết lập phân tích</div>
+
+            <label class="ad-field-label" for="source">Nút nguồn giám sát</label>
+            <select id="source" name="Source" class="ad-select">
+                @foreach (var d in devices.OrderBy(x => x.Name, StringComparer.Ordinal))
+                {
+                    <option value="@d.Id" selected="@(d.Id == Model.Source)">@d.Name</option>
+                }
+            </select>
+
+            <div class="ad-cols">
+                <div>
+                    <div class="ad-field-label">Giả lập thiết bị lỗi</div>
+                    @foreach (var d in devices.Where(x => x.Id != Model.Source))
+                    {
+                        <label class="ad-check"><input type="checkbox" name="FailedNodes" value="@d.Id" checked="@Model.FailedNodes.Contains(d.Id)" /> @d.Name</label>
+                    }
+                </div>
+                <div>
+                    <div class="ad-field-label">Giả lập liên kết đứt</div>
+                    @foreach (var e in edges)
+                    {
+                        <label class="ad-check"><input type="checkbox" name="FailedEdges" value="@e.Id" checked="@Model.FailedEdges.Contains(e.Id)" /> @Model.NameOf(e.A) – @Model.NameOf(e.B)</label>
+                    }
+                </div>
+                <div>
+                    <div class="ad-field-label">Thử kịch bản thiết bị không phản hồi</div>
+                    <div class="ad-hint">Bỏ trống để dùng trạng thái Offline thực tế của thiết bị.</div>
+                    @foreach (var d in devices.Where(x => x.Id != Model.Source))
+                    {
+                        <label class="ad-check"><input type="checkbox" name="Observed" value="@d.Id" checked="@Model.Observed.Contains(d.Id)" /> @d.Name</label>
+                    }
+                </div>
+            </div>
+
+            <div class="ad-actions">
+                <button type="submit" name="Mode" value="sim" class="ad-btn primary">Mô phỏng sự cố</button>
+                <button type="submit" name="Mode" value="live" class="ad-btn">Phân tích sự cố thực tế</button>
+                <a href="/Analysis" class="ad-btn ghost">Đặt lại</a>
+            </div>
+        </form>
+
+        <section class="ad-card">
+            <div class="ad-card-title">Sơ đồ phân tích</div>
+            <svg class="ad-svg" viewBox="0 0 @AnalysisModel.SvgWidth @Model.SvgHeight" role="img" aria-label="Sơ đồ topology và kết quả phân tích">
+                @foreach (var e in Model.Snapshot.Graph.Edges)
+                {
+                    if (!Model.HasPos(e.A) || !Model.HasPos(e.B)) { continue; }
+                    <line class="@Model.EdgeCss(e)" x1="@Model.X(e.A)" y1="@Model.Y(e.A)" x2="@Model.X(e.B)" y2="@Model.Y(e.B)">
+                        <title>@Model.NameOf(e.A) – @Model.NameOf(e.B) (chi phí @e.Weight.ToString(CultureInfo.InvariantCulture))</title>
+                    </line>
+                }
+                @foreach (var d in devices)
+                {
+                    if (!Model.HasPos(d.Id)) { continue; }
+                    <circle class="@Model.NodeCss(d.Id)" cx="@Model.X(d.Id)" cy="@Model.Y(d.Id)" r="26">
+                        <title>@d.Name · @AnalysisModel.StatusText(d.Status)</title>
+                    </circle>
+                    @Html.Raw(Model.LabelSvg(d.Id))
+                }
+            </svg>
+            <div class="ad-legend">
+                <span><i class="dot red"></i> Nút/liên kết lỗi hoặc nghi vấn cao nhất</span>
+                <span><i class="dot orange"></i> Thiết bị bị ảnh hưởng</span>
+                <span><i class="dot green"></i> Bình thường / đường dự phòng (nét xanh)</span>
+                <span><i class="dot ring"></i> Nguồn giám sát</span>
+            </div>
+        </section>
+
+        @foreach (var r in Model.Reports())
+        {
+            var isSim = r.Mode == AnalysisMode.Simulation;
+            <section class="ad-card">
+                <div class="ad-card-title">
+                    @(isSim ? "Kết quả mô phỏng sự cố (What-if)" : "Khoanh vùng sự cố thực tế")
+                    <span class="ad-badge @(r.State == IncidentState.Resolved ? "green" : "orange")">@(r.State == IncidentState.Resolved ? "Resolved" : "Active")</span>
+                </div>
+                <div class="ad-meta">
+                    Mã báo cáo @r.ReportId.ToString("N").Substring(0, 8) ·
+                    Thời điểm phân tích (UTC): @r.AnalyzedAtUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+                    @if (!isSim && Model.UsedManualObserved)
+                    {
+                        <text> · <span class="ad-badge muted">kịch bản thủ công</span></text>
+                    }
+                </div>
+
+                @if (r.Messages.Count > 0)
+                {
+                    <ul class="ad-msgs">
+                        @foreach (var m in r.Messages)
+                        {
+                            <li>@m</li>
+                        }
+                    </ul>
+                }
+
+                @if (r.IsValid && !isSim && r.SuspectedCauses.Count > 0)
+                {
+                    <h3 class="ad-h3">Nguyên nhân nghi vấn (xếp theo độ khớp)</h3>
+                    <div class="ad-scroll">
+                        <table class="ad-table">
+                            <thead><tr><th>#</th><th>Đối tượng</th><th>Loại</th><th>Độ khớp</th><th>Bằng chứng</th></tr></thead>
+                            <tbody>
+                                @{
+                                    var rank = 0;
+                                }
+                                @foreach (var s in r.SuspectedCauses.Take(8))
+                                {
+                                    rank++;
+                                    var pct = (int)Math.Round(s.ConfidenceScore * 100);
+                                    <tr>
+                                        <td>@rank</td>
+                                        <td><strong>@s.TargetName</strong></td>
+                                        <td>@(s.TargetType == SuspectTargetType.Node ? "Thiết bị" : "Liên kết")</td>
+                                        <td class="ad-nowrap"><div class="ad-bar"><span style="width:@(pct)%"></span></div> @pct%</td>
+                                        <td class="ad-evidence">@s.EvidenceSummary</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (r.IsValid && r.ImpactedDevices.Count > 0)
+                {
+                    <h3 class="ad-h3">@(isSim ? "Thiết bị mất đường đến nguồn" : "Thiết bị không phản hồi") (@r.ImpactedDevices.Count)</h3>
+                    <div class="ad-scroll">
+                        <table class="ad-table">
+                            <thead><tr><th>Thiết bị</th><th>Vị trí</th><th>Trạng thái thực tế</th><th>Vai trò</th></tr></thead>
+                            <tbody>
+                                @foreach (var d in r.ImpactedDevices)
+                                {
+                                    <tr>
+                                        <td><strong>@d.DeviceName</strong></td>
+                                        <td>@d.LocationPath</td>
+                                        <td><span class="ad-status @AnalysisModel.StatusCss(d.ActualStatus)">@AnalysisModel.StatusText(d.ActualStatus)</span></td>
+                                        <td>
+                                            @if (isSim && d.IsFailedTarget)
+                                            {
+                                                <span class="ad-badge red">nút lỗi (giả lập)</span>
+                                            }
+                                            else if (isSim)
+                                            {
+
+                                                <span class="ad-badge orange">bị cô lập</span>
+                                            }
+                                            else
+                                            {
+
+                                                <span class="ad-badge orange">không phản hồi</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (isSim && r.BackupPaths.Count > 0)
+                {
+                    <h3 class="ad-h3">Đường dự phòng (Dijkstra)</h3>
+                    <div class="ad-scroll">
+                        <table class="ad-table">
+                            <thead><tr><th>Thiết bị</th><th>Đường đi mới</th><th>Chi phí</th></tr></thead>
+                            <tbody>
+                                @foreach (var kv in r.BackupPaths)
+                                {
+                                    <tr>
+                                        <td><strong>@Model.NameOf(kv.Key)</strong></td>
+                                        <td>@(string.Join(" → ", kv.Value.Path.Select(id => Model.NameOf(id))))</td>
+                                        <td>@kv.Value.Cost.ToString("0.##", CultureInfo.InvariantCulture)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+
+        <section class="ad-card">
+            <div class="ad-card-title">Điểm yếu tiềm ẩn (SPOF)</div>
+            <div class="ad-meta">Tarjan O(V+E) · Thời điểm phân tích (UTC): @Model.Spof.AnalyzedAtUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)</div>
+
+            <h3 class="ad-h3">Đỉnh khớp (hỏng thì mạng bị chia cắt)</h3>
+            <div class="ad-chips">
+                @if (Model.Spof.ArticulationPointIds.Count == 0)
+                {
+                    <span class="ad-hint">Không có.</span>
+                }
+                @foreach (var id in Model.Spof.ArticulationPointIds)
+                {
+                    <span class="ad-badge orange">@Model.NameOf(id)</span>
+                }
+            </div>
+
+            <h3 class="ad-h3">Cầu (liên kết duy nhất nối một nhánh)</h3>
+            <div class="ad-chips">
+                @if (Model.Spof.BridgeConnectionIds.Count == 0)
+                {
+                    <span class="ad-hint">Không có.</span>
+                }
+                @foreach (var id in Model.Spof.BridgeConnectionIds)
+                {
+                    <span class="ad-badge orange">@Model.EdgeLabel(id)</span>
+                }
+            </div>
+        </section>
+
+    </main>
+
+    <aside class="ad-right">
+        <h2 class="ad-right-title">Thiết bị trong mạng</h2>
+        @foreach (var d in devices)
+        {
+            <div class="ad-dev">
+                <span>@d.Name @if (viewIds.Contains(d.Id)) {
+                <span class="ad-tag">ảnh hưởng</span>
+            }
+</span>
+            <span class="ad-status @AnalysisModel.StatusCss(d.Status)">@AnalysisModel.StatusText(d.Status)</span>
+        </div>
+                }
+    </aside>
+</div>

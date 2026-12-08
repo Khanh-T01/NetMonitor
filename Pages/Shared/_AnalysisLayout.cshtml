@@ -1,0 +1,42 @@
+﻿@{
+    var path = Context.Request.Path.Value ?? "/";
+    // Thay href "#" bằng đường dẫn thật của các trang do thành viên khác phụ trách.
+    var items = new[]
+    {
+        (Title: "Tổng quan",           Sub: "Dashboard",              Href: "/"),
+        (Title: "Quản lý thiết bị",    Sub: "Device Management",      Href: "#"),
+        (Title: "Sơ đồ mạng",          Sub: "Network Topology",       Href: "#"),
+        (Title: "Giám sát hiệu năng",  Sub: "Performance Monitoring", Href: "#"),
+        (Title: "Quản lý vị trí",      Sub: "Location Management",    Href: "#"),
+        (Title: "Cảnh báo",            Sub: "Alerts",                 Href: "#"),
+        (Title: "Phân tích sự cố",     Sub: "Fault Analysis",         Href: "/Analysis"),
+        (Title: "Nhật ký và lịch sử",  Sub: "Logs & History",         Href: "#"),
+    };
+}
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - NetMonitor</title>
+    <link rel="stylesheet" href="~/css/analysis-dashboard.css" asp-append-version="true" />
+</head>
+<body class="ad-body">
+    <div class="ad-shell">
+        <nav class="ad-sidebar">
+            <div class="ad-brand">NetMonitor</div>
+            @foreach (var item in items)
+            {
+                var active = string.Equals(item.Href, path, StringComparison.OrdinalIgnoreCase);
+                <a class="ad-nav@(active ? " active" : "")" href="@item.Href">
+                    <span class="ad-nav-title">@item.Title</span>
+                    <span class="ad-nav-sub">@item.Sub</span>
+                </a>
+            }
+        </nav>
+        <div class="ad-content">
+            @RenderBody()
+        </div>
+    </div>
+</body>
+</html>
