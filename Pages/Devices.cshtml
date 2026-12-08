@@ -1,0 +1,63 @@
+﻿@page "/thiet-bi"
+@model DevicesModel
+@{
+    ViewData["Title"] = "Danh mục thiết bị";
+}
+<section>
+    <h2>Danh mục thiết bị</h2>
+    <form method="get">
+        <input name="q" value="@Model.Q" placeholder="Tìm tên, IP hoặc vị trí" />
+        <button type="submit">Tìm</button>
+    </form>
+    <output>@TempData["Msg"]</output>
+    <table class="device-table">
+        <thead>
+            <tr><th>Tên thiết bị</th><th>Địa chỉ IP</th><th>Vị trí</th><th>Trạng thái qua Ping</th><th>Thao tác</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var d in Model.Filtered)
+            {
+                <tr>
+                    <td>@d.Name</td>
+                    <td><code>@d.IP</code></td>
+                    <td>@d.Room</td>
+                    <td>
+                        @if (d.Up == null)
+                        {
+                            <span class="status idle">Chưa đo</span>
+                        }
+                        else if (d.Up == true)
+                        {
+                            <span class="status up">Đang hoạt động · @d.Rtt ms</span>
+                            <br />
+
+                            <small>Lần đo cuối: @(d.LastCheck?.ToString("dd/MM/yyyy HH:mm:ss"))</small>
+                        }
+                        else
+                        {
+                            <span class="status down">Không phản hồi</span>
+                            <br />
+
+                            <small>Lần đo cuối: @(d.LastCheck?.ToString("dd/MM/yyyy HH:mm:ss"))</small>
+                        }
+                    </td>
+                    <td>
+                        <form method="post" asp-page-handler="Ping" asp-route-id="@d.Id"><button>Ping</button></form>
+                        <form method="post" asp-page-handler="Delete" asp-route-id="@d.Id"
+                              onsubmit="return confirm('Xóa thiết bị này?')">
+                            <button>Xóa</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <h2>Thêm thiết bị</h2>
+    <form method="post" asp-page-handler="Add">
+        <input name="name" placeholder="Tên thiết bị" required />
+        <input name="ip" placeholder="Địa chỉ IPv4" required />
+        <input name="room" placeholder="Tòa nhà / Tầng / Phòng" />
+        <button type="submit">Lưu thiết bị</button>
+    </form>
+</section>
