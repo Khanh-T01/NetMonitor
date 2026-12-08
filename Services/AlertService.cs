@@ -5,6 +5,8 @@ namespace NetMonitor.Services;
 public class AlertService : IAlertService
 {
     private readonly AlertThresholdConfig _config;
+    private readonly object _syncLock = new();
+    private readonly IAlertRepository? _repository;
 
     // Hàng đợi ưu tiên (Min-Heap): PriorityRank nhỏ hơn ra trước; cùng mức thì Sequence nhỏ hơn ra trước (FIFO)
     private readonly PriorityQueue<AlertQueueItem, (int PriorityRank, long Sequence)> _alertQueue = new();
@@ -13,24 +15,21 @@ public class AlertService : IAlertService
     // Bảng băm chống trùng lặp: Key = "DeviceId:Rule", Value = Cảnh báo đang mở
     private readonly Dictionary<string, Alert> _activeAlerts = new();
 
-    // Danh sách lưu lịch sử toàn bộ cảnh báo (thứ tự trong List phản ánh đúng thứ tự xử lý)
+    // Danh sách lưu lịch sử toàn bộ cảnh báo
     private readonly List<Alert> _alertHistory = new();
 
     // Bộ nhớ trạng thái cho Rule Engine
     private readonly Dictionary<string, int> _pingFailureCounts = new();
     private readonly Dictionary<string, DateTime> _thresholdStartTimes = new();
 
-    public AlertService(AlertThresholdConfig? config = null)
+    public AlertService(AlertThresholdConfig? config = null, IAlertRepository? repository = null)
     {
         _config = config ?? new AlertThresholdConfig();
+        _repository = repository;
     }
 
-    /// <summary>
-    /// Đưa sự kiện vào PriorityQueue kèm khóa (PriorityRank, Sequence)
-    /// </summary>
     private void EnqueueAlert(AlertQueueItem item)
     {
-        // Critical -> 0 (ưu tiên cao nhất), Warning -> 1
         int priorityRank = item.Severity == AlertSeverity.Critical ? 0 : 1;
         long sequence = ++_sequenceCounter;
 
@@ -41,42 +40,45 @@ public class AlertService : IAlertService
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return;
 
-        string dedupKey = $"{deviceId}:{AlertRules.PingUnreachable}";
-
-        if (!isReachable)
+        lock (_syncLock)
         {
-            int failCount = _pingFailureCounts.GetValueOrDefault(deviceId, 0) + 1;
-            _pingFailureCounts[deviceId] = failCount;
+            string dedupKey = $"{deviceId}:{AlertRules.PingUnreachable}";
 
-            if (failCount >= _config.PingConsecutiveFailures)
+            if (!isReachable)
             {
-                EnqueueAlert(new AlertQueueItem
+                int failCount = _pingFailureCounts.GetValueOrDefault(deviceId, 0) + 1;
+                _pingFailureCounts[deviceId] = failCount;
+
+                if (failCount >= _config.PingConsecutiveFailures)
                 {
-                    DeviceId = deviceId,
-                    Rule = AlertRules.PingUnreachable,
-                    Severity = AlertSeverity.Warning,
-                    TimestampUtc = timestampUtc,
-                    IsRecovery = false,
-                    Message = $"Thiết bị {deviceId} không phản hồi Ping {failCount} lần liên tiếp. Cần xem xét dữ liệu bổ sung trước khi kết luận lỗi phần cứng."
-                });
+                    EnqueueAlert(new AlertQueueItem
+                    {
+                        DeviceId = deviceId,
+                        Rule = AlertRules.PingUnreachable,
+                        Severity = AlertSeverity.Warning,
+                        TimestampUtc = timestampUtc,
+                        IsRecovery = false,
+                        Message = $"Thiết bị {deviceId} không phản hồi Ping {failCount} lần liên tiếp. Cần xem xét dữ liệu bổ sung trước khi kết luận lỗi phần cứng."
+                    });
+                }
             }
-        }
-        else
-        {
-            int previousFailCount = _pingFailureCounts.GetValueOrDefault(deviceId, 0);
-            _pingFailureCounts[deviceId] = 0;
-
-            if (previousFailCount >= _config.PingConsecutiveFailures || _activeAlerts.ContainsKey(dedupKey))
+            else
             {
-                EnqueueAlert(new AlertQueueItem
+                int previousFailCount = _pingFailureCounts.GetValueOrDefault(deviceId, 0);
+                _pingFailureCounts[deviceId] = 0;
+
+                if (previousFailCount >= _config.PingConsecutiveFailures || _activeAlerts.ContainsKey(dedupKey))
                 {
-                    DeviceId = deviceId,
-                    Rule = AlertRules.PingUnreachable,
-                    Severity = AlertSeverity.Warning,
-                    TimestampUtc = timestampUtc,
-                    IsRecovery = true,
-                    Message = $"Thiết bị {deviceId} đã phản hồi Ping trở lại bình thường."
-                });
+                    EnqueueAlert(new AlertQueueItem
+                    {
+                        DeviceId = deviceId,
+                        Rule = AlertRules.PingUnreachable,
+                        Severity = AlertSeverity.Warning,
+                        TimestampUtc = timestampUtc,
+                        IsRecovery = true,
+                        Message = $"Thiết bị {deviceId} đã phản hồi Ping trở lại bình thường."
+                    });
+                }
             }
         }
     }
@@ -85,33 +87,36 @@ public class AlertService : IAlertService
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return;
 
-        if (cpuPercent.HasValue)
+        lock (_syncLock)
         {
-            EvaluateCpu(deviceId, cpuPercent.Value, timestampUtc);
-        }
+            if (cpuPercent.HasValue)
+            {
+                EvaluateCpu(deviceId, cpuPercent.Value, timestampUtc);
+            }
 
-        if (ramPercent.HasValue)
-        {
-            EvaluateSingleThresholdResource(
-                deviceId,
-                AlertRules.HighRam,
-                "RAM",
-                ramPercent.Value,
-                _config.RamWarningPercent,
-                _config.ResourceSustainedSeconds,
-                timestampUtc);
-        }
+            if (ramPercent.HasValue)
+            {
+                EvaluateSingleThresholdResource(
+                    deviceId,
+                    AlertRules.HighRam,
+                    "RAM",
+                    ramPercent.Value,
+                    _config.RamWarningPercent,
+                    _config.ResourceSustainedSeconds,
+                    timestampUtc);
+            }
 
-        if (diskPercent.HasValue)
-        {
-            EvaluateSingleThresholdResource(
-                deviceId,
-                AlertRules.HighDisk,
-                "Disk",
-                diskPercent.Value,
-                _config.DiskWarningPercent,
-                _config.ResourceSustainedSeconds,
-                timestampUtc);
+            if (diskPercent.HasValue)
+            {
+                EvaluateSingleThresholdResource(
+                    deviceId,
+                    AlertRules.HighDisk,
+                    "Disk",
+                    diskPercent.Value,
+                    _config.DiskWarningPercent,
+                    _config.ResourceSustainedSeconds,
+                    timestampUtc);
+            }
         }
     }
 
@@ -237,64 +242,75 @@ public class AlertService : IAlertService
 
     public void ProcessPendingAlerts()
     {
-        // Rút sự kiện theo thứ tự ưu tiên (Critical trước Warning; cùng mức giữ đúng FIFO)
-        while (_alertQueue.Count > 0)
+        lock (_syncLock)
         {
-            var item = _alertQueue.Dequeue();
-            string dedupKey = $"{item.DeviceId}:{item.Rule}";
-
-            if (item.IsRecovery)
+            while (_alertQueue.Count > 0)
             {
-                if (_activeAlerts.TryGetValue(dedupKey, out var activeAlert))
-                {
-                    activeAlert.State = AlertState.Resolved;
-                    activeAlert.LastSeen = item.TimestampUtc;
-                    activeAlert.Message = item.Message;
-                    _activeAlerts.Remove(dedupKey);
-                }
-                continue;
-            }
+                var item = _alertQueue.Dequeue();
+                string dedupKey = $"{item.DeviceId}:{item.Rule}";
 
-            if (_activeAlerts.TryGetValue(dedupKey, out var existingAlert))
-            {
-                // Chỉ cập nhật thời gian nếu sự kiện mới hơn (tránh Warning cũ chạy sau Critical ghi đè ngược)
-                if (item.TimestampUtc >= existingAlert.LastSeen)
+                if (item.IsRecovery)
                 {
-                    existingAlert.LastSeen = item.TimestampUtc;
-                    existingAlert.Message = item.Message;
+                    if (_activeAlerts.TryGetValue(dedupKey, out var activeAlert))
+                    {
+                        activeAlert.State = AlertState.Resolved;
+                        activeAlert.LastSeen = item.TimestampUtc;
+                        activeAlert.Message = item.Message;
+                        _activeAlerts.Remove(dedupKey);
+                        _repository?.UpsertAlert(activeAlert);
+                    }
+                    continue;
                 }
 
-                if (item.Severity > existingAlert.Severity)
+                if (_activeAlerts.TryGetValue(dedupKey, out var existingAlert))
                 {
-                    existingAlert.Severity = item.Severity;
-                }
-            }
-            else
-            {
-                var newAlert = new Alert
-                {
-                    DeviceId = item.DeviceId,
-                    Rule = item.Rule,
-                    Severity = item.Severity,
-                    FirstSeen = item.TimestampUtc,
-                    LastSeen = item.TimestampUtc,
-                    State = AlertState.Open,
-                    Message = item.Message
-                };
+                    if (item.TimestampUtc >= existingAlert.LastSeen)
+                    {
+                        existingAlert.LastSeen = item.TimestampUtc;
+                        existingAlert.Message = item.Message;
+                    }
 
-                _activeAlerts[dedupKey] = newAlert;
-                _alertHistory.Add(newAlert);
+                    if (item.Severity > existingAlert.Severity)
+                    {
+                        existingAlert.Severity = item.Severity;
+                    }
+
+                    _repository?.UpsertAlert(existingAlert);
+                }
+                else
+                {
+                    var newAlert = new Alert
+                    {
+                        DeviceId = item.DeviceId,
+                        Rule = item.Rule,
+                        Severity = item.Severity,
+                        FirstSeen = item.TimestampUtc,
+                        LastSeen = item.TimestampUtc,
+                        State = AlertState.Open,
+                        Message = item.Message
+                    };
+
+                    _activeAlerts[dedupKey] = newAlert;
+                    _alertHistory.Add(newAlert);
+                    _repository?.UpsertAlert(newAlert);
+                }
             }
         }
     }
 
     public List<Alert> GetOpenAlerts()
     {
-        return _activeAlerts.Values.ToList();
+        lock (_syncLock)
+        {
+            return _activeAlerts.Values.ToList();
+        }
     }
 
     public List<Alert> GetAlertHistory()
     {
-        return _alertHistory;
+        lock (_syncLock)
+        {
+            return _alertHistory.ToList();
+        }
     }
 }
