@@ -1,9 +1,11 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
-VisualStudioVersion = 17.14.36603.0 d17.14
+VisualStudioVersion = 17.14.36603.0
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetMonitor", "NetMonitor.csproj", "{9E65A5EC-EC7E-442F-BB7D-D500BF63F590}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetMonitor.Tests", "..\NetMonitor.Tests\NetMonitor.Tests.csproj", "{0C62031F-452A-469E-B0E2-8E29A7DC9108}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -15,6 +17,10 @@ Global
 		{9E65A5EC-EC7E-442F-BB7D-D500BF63F590}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9E65A5EC-EC7E-442F-BB7D-D500BF63F590}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9E65A5EC-EC7E-442F-BB7D-D500BF63F590}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0C62031F-452A-469E-B0E2-8E29A7DC9108}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0C62031F-452A-469E-B0E2-8E29A7DC9108}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0C62031F-452A-469E-B0E2-8E29A7DC9108}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0C62031F-452A-469E-B0E2-8E29A7DC9108}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -257,8 +257,12 @@ public class AlertService : IAlertService
 
             if (_activeAlerts.TryGetValue(dedupKey, out var existingAlert))
             {
-                existingAlert.LastSeen = item.TimestampUtc;
-                existingAlert.Message = item.Message;
+                // Chỉ cập nhật thời gian nếu sự kiện mới hơn (tránh Warning cũ chạy sau Critical ghi đè ngược)
+                if (item.TimestampUtc >= existingAlert.LastSeen)
+                {
+                    existingAlert.LastSeen = item.TimestampUtc;
+                    existingAlert.Message = item.Message;
+                }
 
                 if (item.Severity > existingAlert.Severity)
                 {
