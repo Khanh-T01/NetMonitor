@@ -238,8 +238,57 @@ public class AlertService : IAlertService
 
     public void ProcessPendingAlerts()
     {
-        // Sẽ cài đặt ở Công việc 3 (Xử lý Queue FIFO, chống trùng lặp và đóng cảnh báo)
-        throw new NotImplementedException();
+        // Duyệt tuần tự theo nguyên tắc FIFO; nếu hàng đợi rỗng vòng lặp tự kết thúc an toàn
+        while (_alertQueue.Count > 0)
+        {
+            var item = _alertQueue.Dequeue();
+            string dedupKey = $"{item.DeviceId}:{item.Rule}";
+
+            // Trường hợp 1: Sự kiện phục hồi -> Đóng cảnh báo đang mở
+            if (item.IsRecovery)
+            {
+                if (_activeAlerts.TryGetValue(dedupKey, out var activeAlert))
+                {
+                    activeAlert.State = AlertState.Resolved;
+                    activeAlert.LastSeen = item.TimestampUtc;
+                    activeAlert.Message = item.Message;
+
+                    // Xóa khỏi bảng cảnh báo đang mở (vẫn giữ nguyên trong _alertHistory)
+                    _activeAlerts.Remove(dedupKey);
+                }
+                continue;
+            }
+
+            // Trường hợp 2: Cảnh báo cho (DeviceId + Rule) này đã mở -> Chống trùng lặp
+            if (_activeAlerts.TryGetValue(dedupKey, out var existingAlert))
+            {
+                existingAlert.LastSeen = item.TimestampUtc;
+                existingAlert.Message = item.Message;
+
+                // Tăng mức độ cảnh báo nếu tình trạng nghiêm trọng hơn (Warning -> Critical)
+                if (item.Severity > existingAlert.Severity)
+                {
+                    existingAlert.Severity = item.Severity;
+                }
+            }
+            // Trường hợp 3: Lỗi mới hoàn toàn -> Sinh đúng 1 bản ghi cảnh báo
+            else
+            {
+                var newAlert = new Alert
+                {
+                    DeviceId = item.DeviceId,
+                    Rule = item.Rule,
+                    Severity = item.Severity,
+                    FirstSeen = item.TimestampUtc,
+                    LastSeen = item.TimestampUtc,
+                    State = AlertState.Open,
+                    Message = item.Message
+                };
+
+                _activeAlerts[dedupKey] = newAlert;
+                _alertHistory.Add(newAlert);
+            }
+        }
     }
 
     public List<Alert> GetOpenAlerts()
