@@ -6,25 +6,35 @@ public class AlertService : IAlertService
 {
     private readonly AlertThresholdConfig _config;
 
-    // Hàng đợi FIFO chứa các sự kiện chờ xử lý
-    private readonly Queue<AlertQueueItem> _alertQueue = new();
+    // Hàng đợi ưu tiên (Min-Heap): PriorityRank nhỏ hơn ra trước; cùng mức thì Sequence nhỏ hơn ra trước (FIFO)
+    private readonly PriorityQueue<AlertQueueItem, (int PriorityRank, long Sequence)> _alertQueue = new();
+    private long _sequenceCounter = 0;
 
     // Bảng băm chống trùng lặp: Key = "DeviceId:Rule", Value = Cảnh báo đang mở
     private readonly Dictionary<string, Alert> _activeAlerts = new();
 
-    // Danh sách lưu lịch sử toàn bộ cảnh báo
+    // Danh sách lưu lịch sử toàn bộ cảnh báo (thứ tự trong List phản ánh đúng thứ tự xử lý)
     private readonly List<Alert> _alertHistory = new();
 
-    // --- BỘ NHỚ TRẠNG THÁI CHO RULE ENGINE (CÔNG VIỆC 2) ---
-    // Lưu số lần Ping lỗi liên tiếp theo DeviceId
+    // Bộ nhớ trạng thái cho Rule Engine
     private readonly Dictionary<string, int> _pingFailureCounts = new();
-
-    // Lưu mốc thời gian bắt đầu vượt ngưỡng: Key = "DeviceId:Rule:Level"
     private readonly Dictionary<string, DateTime> _thresholdStartTimes = new();
 
     public AlertService(AlertThresholdConfig? config = null)
     {
         _config = config ?? new AlertThresholdConfig();
+    }
+
+    /// <summary>
+    /// Đưa sự kiện vào PriorityQueue kèm khóa (PriorityRank, Sequence)
+    /// </summary>
+    private void EnqueueAlert(AlertQueueItem item)
+    {
+        // Critical -> 0 (ưu tiên cao nhất), Warning -> 1
+        int priorityRank = item.Severity == AlertSeverity.Critical ? 0 : 1;
+        long sequence = ++_sequenceCounter;
+
+        _alertQueue.Enqueue(item, (priorityRank, sequence));
     }
 
     public void EvaluatePing(string deviceId, bool isReachable, DateTime timestampUtc)
@@ -35,13 +45,12 @@ public class AlertService : IAlertService
 
         if (!isReachable)
         {
-            // Tăng số lần lỗi liên tiếp
             int failCount = _pingFailureCounts.GetValueOrDefault(deviceId, 0) + 1;
             _pingFailureCounts[deviceId] = failCount;
 
             if (failCount >= _config.PingConsecutiveFailures)
             {
-                _alertQueue.Enqueue(new AlertQueueItem
+                EnqueueAlert(new AlertQueueItem
                 {
                     DeviceId = deviceId,
                     Rule = AlertRules.PingUnreachable,
@@ -54,14 +63,12 @@ public class AlertService : IAlertService
         }
         else
         {
-            // Ping thành công -> reset bộ đếm lỗi
             int previousFailCount = _pingFailureCounts.GetValueOrDefault(deviceId, 0);
             _pingFailureCounts[deviceId] = 0;
 
-            // Chỉ đẩy sự kiện phục hồi nếu trước đó đã chạm ngưỡng lỗi hoặc đang có cảnh báo mở
             if (previousFailCount >= _config.PingConsecutiveFailures || _activeAlerts.ContainsKey(dedupKey))
             {
-                _alertQueue.Enqueue(new AlertQueueItem
+                EnqueueAlert(new AlertQueueItem
                 {
                     DeviceId = deviceId,
                     Rule = AlertRules.PingUnreachable,
@@ -78,13 +85,11 @@ public class AlertService : IAlertService
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return;
 
-        // 1. Đánh giá CPU (có 2 mức: Warning >= 80% và Critical >= 95%)
         if (cpuPercent.HasValue)
         {
             EvaluateCpu(deviceId, cpuPercent.Value, timestampUtc);
         }
 
-        // 2. Đánh giá RAM (>= 90% duy trì theo cấu hình)
         if (ramPercent.HasValue)
         {
             EvaluateSingleThresholdResource(
@@ -97,7 +102,6 @@ public class AlertService : IAlertService
                 timestampUtc);
         }
 
-        // 3. Đánh giá Disk (>= 95% duy trì theo cấu hình)
         if (diskPercent.HasValue)
         {
             EvaluateSingleThresholdResource(
@@ -119,11 +123,9 @@ public class AlertService : IAlertService
 
         if (cpuPercent >= _config.CpuWarningPercent)
         {
-            // Bắt đầu đếm thời gian duy trì mức Warning
             if (!_thresholdStartTimes.ContainsKey(warnKey))
                 _thresholdStartTimes[warnKey] = timestampUtc;
 
-            // Nếu vượt mức Critical (>= 95%), đếm thêm thời gian duy trì mức Critical
             if (cpuPercent >= _config.CpuCriticalPercent)
             {
                 if (!_thresholdStartTimes.ContainsKey(critKey))
@@ -132,7 +134,7 @@ public class AlertService : IAlertService
                 double critDuration = (timestampUtc - _thresholdStartTimes[critKey]).TotalSeconds;
                 if (critDuration >= _config.CpuSustainedSeconds)
                 {
-                    _alertQueue.Enqueue(new AlertQueueItem
+                    EnqueueAlert(new AlertQueueItem
                     {
                         DeviceId = deviceId,
                         Rule = AlertRules.HighCpu,
@@ -146,15 +148,13 @@ public class AlertService : IAlertService
             }
             else
             {
-                // Nếu CPU hạ xuống dưới 95% (nhưng vẫn >= 80%) thì xóa mốc đếm Critical
                 _thresholdStartTimes.Remove(critKey);
             }
 
-            // Kiểm tra thời gian duy trì mức Warning
             double warnDuration = (timestampUtc - _thresholdStartTimes[warnKey]).TotalSeconds;
             if (warnDuration >= _config.CpuSustainedSeconds)
             {
-                _alertQueue.Enqueue(new AlertQueueItem
+                EnqueueAlert(new AlertQueueItem
                 {
                     DeviceId = deviceId,
                     Rule = AlertRules.HighCpu,
@@ -167,13 +167,12 @@ public class AlertService : IAlertService
         }
         else
         {
-            // CPU trở về mức an toàn (< 80%)
             bool hadViolation = _thresholdStartTimes.Remove(warnKey);
             _thresholdStartTimes.Remove(critKey);
 
             if (hadViolation || _activeAlerts.ContainsKey(dedupKey))
             {
-                _alertQueue.Enqueue(new AlertQueueItem
+                EnqueueAlert(new AlertQueueItem
                 {
                     DeviceId = deviceId,
                     Rule = AlertRules.HighCpu,
@@ -206,7 +205,7 @@ public class AlertService : IAlertService
             double duration = (timestampUtc - _thresholdStartTimes[trackKey]).TotalSeconds;
             if (duration >= sustainedSeconds)
             {
-                _alertQueue.Enqueue(new AlertQueueItem
+                EnqueueAlert(new AlertQueueItem
                 {
                     DeviceId = deviceId,
                     Rule = rule,
@@ -223,7 +222,7 @@ public class AlertService : IAlertService
 
             if (hadViolation || _activeAlerts.ContainsKey(dedupKey))
             {
-                _alertQueue.Enqueue(new AlertQueueItem
+                EnqueueAlert(new AlertQueueItem
                 {
                     DeviceId = deviceId,
                     Rule = rule,
@@ -238,13 +237,12 @@ public class AlertService : IAlertService
 
     public void ProcessPendingAlerts()
     {
-        // Duyệt tuần tự theo nguyên tắc FIFO; nếu hàng đợi rỗng vòng lặp tự kết thúc an toàn
+        // Rút sự kiện theo thứ tự ưu tiên (Critical trước Warning; cùng mức giữ đúng FIFO)
         while (_alertQueue.Count > 0)
         {
             var item = _alertQueue.Dequeue();
             string dedupKey = $"{item.DeviceId}:{item.Rule}";
 
-            // Trường hợp 1: Sự kiện phục hồi -> Đóng cảnh báo đang mở
             if (item.IsRecovery)
             {
                 if (_activeAlerts.TryGetValue(dedupKey, out var activeAlert))
@@ -252,26 +250,21 @@ public class AlertService : IAlertService
                     activeAlert.State = AlertState.Resolved;
                     activeAlert.LastSeen = item.TimestampUtc;
                     activeAlert.Message = item.Message;
-
-                    // Xóa khỏi bảng cảnh báo đang mở (vẫn giữ nguyên trong _alertHistory)
                     _activeAlerts.Remove(dedupKey);
                 }
                 continue;
             }
 
-            // Trường hợp 2: Cảnh báo cho (DeviceId + Rule) này đã mở -> Chống trùng lặp
             if (_activeAlerts.TryGetValue(dedupKey, out var existingAlert))
             {
                 existingAlert.LastSeen = item.TimestampUtc;
                 existingAlert.Message = item.Message;
 
-                // Tăng mức độ cảnh báo nếu tình trạng nghiêm trọng hơn (Warning -> Critical)
                 if (item.Severity > existingAlert.Severity)
                 {
                     existingAlert.Severity = item.Severity;
                 }
             }
-            // Trường hợp 3: Lỗi mới hoàn toàn -> Sinh đúng 1 bản ghi cảnh báo
             else
             {
                 var newAlert = new Alert
