@@ -1,4 +1,5 @@
-﻿@page
+@page
+@model NetMonitor.Pages.IndexModel
 @{
     Layout = null;
 }
@@ -9,6 +10,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NetMonitor | Dashboard</title>
     <style>
+        .device-form { margin: 18px 0; }
+        .device-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; }
+        .device-fields label { display: grid; gap: 4px; }
+        .device-form input:not([type="checkbox"]), .device-form select, .device-form button {
+            min-width: 0; background: #121a2a; color: inherit; padding: 7px 10px;
+            border: 1px solid #425273; border-radius: 6px; font: inherit;
+        }
+        .device-form button { background: #424fb1; cursor: pointer; }
+        .device-state { display: inline-flex; align-items: center; gap: 5px; margin: 12px; }
+        .topology g .node-icon { stroke: #121a2a; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
         nav .menu-en {
             display: block;
             margin-top: 2px;
@@ -82,6 +93,18 @@
         .topology .down { fill: #ff919d; }
         .topology text { fill: #edf2fc; text-anchor: middle; font-size: 14px; }
 
+        .network-stats { margin: 16px 0 0; }
+        .network-stats dt { color: #aab6ce; }
+        .network-stats dd { margin: 2px 0 0; font-size: 28px; font-weight: 700; }
+        .network-stats div + div { margin-top: 12px; padding-top: 12px; border-top: 1px solid #2d3c57; }
+
+        .device-actions { display: flex; align-items: center; gap: 8px; }
+        .device-actions button {
+            font: inherit; font-size: 14px; border: 1px solid #6b3c4b;
+            border-radius: 6px; padding: 3px 7px; cursor: pointer;
+            color: #ffb2b9; background: #291e2b;
+        }
+        .device-actions button:hover { background: #4c293a; }
         .devices li {
           display: flex;
           justify-content: space-between;
@@ -149,55 +172,152 @@
 
         <main>
             <h1>Dashboard</h1>
-            <p class="muted">Tổng quan tình trạng hệ thống · Dữ liệu mẫu</p>
+            <p class="muted">Tổng quan tình trạng hệ thống</p>
 
-            <div class="stats">
-                <div class="card">Tổng thiết bị <strong>7</strong></div>
-                <div class="card">Online <strong class="online">6</strong></div>
-                <div class="card">Offline <strong class="offline">1</strong></div>
+            <form method="post" asp-page-handler="AddDevice" class="card device-form">
+                <h2>Thêm thiết bị</h2>
+                <div asp-validation-summary="All" class="offline"></div>
+                <div class="device-fields">
+                    <label>Tên thiết bị<input asp-for="Input.Name" maxlength="100" required></label>
+                    <label>Địa chỉ IP<input asp-for="Input.IpAddress" maxlength="45" required></label>
+                    <label>Loại thiết bị
+                        <select asp-for="Input.Type" required>
+                            <option value="">Chọn loại</option>
+                            @foreach (var type in IndexModel.DeviceTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Kết nối với
+                        <select asp-for="Input.ConnectedToId" id="connected-device">
+                            <option value="">Chưa nối</option>
+                            @foreach (var node in Model.Nodes)
+                            {
+                                <option value="@node.Id">@node.Name</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <label class="device-state"><input asp-for="Input.IsOnline"> Online</label>
+                <button type="submit">Thêm thiết bị</button>
+            </form>
+            <p id="refresh-status" class="offline" role="status" hidden></p>
+            <div class="stats" id="device-stats">
+                <div class="card">Tổng thiết bị <strong>@Model.TotalDevices</strong></div>
+                <div class="card">Online <strong class="online">@Model.OnlineDevices</strong></div>
+                <div class="card">Offline <strong class="offline">@Model.OfflineDevices</strong></div>
             </div>
 
             <section class="card">
                 <h2>Sơ đồ tổng quan</h2>
-                <svg class="topology" viewBox="0 0 540 280" role="img"
-                     aria-label="Router nối với hai switch. Mỗi switch nối với hai máy. PC 03 đang offline.">
-                    <line x1="270" y1="35" x2="140" y2="125" />
-                    <line x1="270" y1="35" x2="400" y2="125" />
-                    <line x1="140" y1="125" x2="65" y2="225" />
-                    <line x1="140" y1="125" x2="205" y2="225" />
-                    <line x1="400" y1="125" x2="335" y2="225" />
-                    <line x1="400" y1="125" x2="475" y2="225" stroke-dasharray="6 5" />
-
-                    <circle cx="270" cy="35" r="13" />
-                    <text x="270" y="68">Router</text>
-                    <circle cx="140" cy="125" r="13" />
-                    <text x="140" y="158">Switch A</text>
-                    <circle cx="400" cy="125" r="13" />
-                    <text x="400" y="158">Switch B</text>
-                    <circle cx="65" cy="225" r="13" />
-                    <text x="65" y="257">Server 01</text>
-                    <circle cx="205" cy="225" r="13" />
-                    <text x="205" y="257">PC 01</text>
-                    <circle cx="335" cy="225" r="13" />
-                    <text x="335" y="257">PC 02</text>
-                    <circle class="down" cx="475" cy="225" r="13" />
-                    <text x="475" y="257">PC 03</text>
+                <svg class="topology" id="network-graph" viewBox="0 0 540 @Model.GraphHeight" role="img"
+                     aria-label="Sơ đồ thiết bị và đường nối trong mạng">
+                    @foreach (var link in Model.Links)
+                    {
+                        <line x1="@link.From.X" y1="@link.From.Y" x2="@link.To.X" y2="@link.To.Y"
+                              stroke-dasharray="@(link.IsActive ? null : "6 5")" />
+                    }
+                    @foreach (var node in Model.Nodes)
+                    {
+                        <g>
+                            <circle class="@(node.IsOnline ? null : "down")" cx="@node.X" cy="@node.Y" r="13" />
+                            <g class="node-icon" transform="translate(@node.X @node.Y)" aria-hidden="true">
+                                @switch (node.Type)
+                                {
+                                    case "Router":
+                                    case "Access Point":
+                                        <path d="M-7 -3 Q0 -9 7 -3 M-4 0 Q0 -4 4 0 M-1 3 Q0 2 1 3" />
+                                        break;
+                                    case "Switch":
+                                    case "Máy chủ":
+                                        <path d="M-7 -5 H7 V5 H-7 Z M-7 0 H7 M-4 -2 H-3 M-4 3 H-3" />
+                                        break;
+                                    default:
+                                        <path d="M-7 -5 H7 V3 H-7 Z M0 3 V6 M-4 6 H4" />
+                                        break;
+                                }
+                            </g>
+                            <text x="@node.X" y="@(node.Y + 33)">@node.Name</text>
+                        </g>
+                    }
                 </svg>
             </section>
         </main>
 
         <aside aria-labelledby="devices-title">
             <h2 id="devices-title">Thiết bị trong mạng</h2>
-            <ul class="devices">
-                <li>Router <span class="online">Online</span></li>
-                <li>Switch A <span class="online">Online</span></li>
-                <li>Switch B <span class="online">Online</span></li>
-                <li>Server 01 <span class="online">Online</span></li>
-                <li>PC 01 <span class="online">Online</span></li>
-                <li>PC 02 <span class="online">Online</span></li>
-                <li>PC 03 <span class="offline">Offline</span></li>
+            <form method="post" asp-page-handler="DeleteDevice" id="delete-device"></form>
+            @if (Model.DeleteNotice is { } notice)
+            {
+                <p role="status">@notice</p>
+            }
+            <ul class="devices" id="device-list">
+                @foreach (var node in Model.Nodes)
+                {
+                    <li>
+                        <span>@node.Name</span>
+                        <div class="device-actions">
+                            <span class="@(node.IsOnline ? "online" : "offline")">@(node.IsOnline ? "Online" : "Offline")</span>
+                            <button type="submit" form="delete-device" name="deviceId" value="@node.Id"
+                                    data-device-name="@node.Name" aria-label="Xóa @node.Name">Xóa</button>
+                        </div>
+                    </li>
+                }
             </ul>
+            <dl class="card network-stats" id="network-stats" aria-label="Thống kê mạng">
+                <div>
+                    <dt lang="en">Total Nodes</dt>
+                    <dd>@Model.TotalDevices</dd>
+                </div>
+                <div>
+                    <dt lang="en">Connections</dt>
+                    <dd>@Model.TotalConnections</dd>
+                    <small class="muted">@Model.ActiveConnections đang hoạt động</small>
+                </div>
+            </dl>
         </aside>
     </div>
+<script>
+    document.getElementById('delete-device').addEventListener('submit', event => {
+        const name = event.submitter?.dataset.deviceName;
+        if (!name || !confirm('Xóa ' + name + ' và các đường nối của thiết bị này?')) {
+            event.preventDefault();
+        }
+    });
+
+    async function refreshDashboard() {
+        const status = document.getElementById('refresh-status');
+        try {
+            const response = await fetch(window.location.pathname, { cache: 'no-store' });
+            if (!response.ok) throw new Error('Dashboard request failed');
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const sections = ['device-stats', 'network-graph', 'device-list', 'network-stats', 'connected-device'];
+            if (sections.some(id => !page.getElementById(id))) throw new Error('Dashboard content missing');
+
+            for (const id of sections) {
+                const current = document.getElementById(id);
+                const fresh = page.getElementById(id);
+                if (current.innerHTML === fresh.innerHTML || current.contains(document.activeElement)) continue;
+
+                if (id === 'connected-device') {
+                    if (document.activeElement === current) continue;
+                    const selected = current.value;
+                    current.replaceChildren(...fresh.childNodes);
+                    current.value = [...current.options].some(option => option.value === selected) ? selected : '';
+                } else {
+                    current.replaceWith(fresh);
+                }
+            }
+            status.hidden = true;
+        } catch {
+            status.textContent = 'Chưa cập nhật được dữ liệu. Dashboard sẽ thử lại.';
+            status.hidden = false;
+        } finally {
+            setTimeout(refreshDashboard, 5000);
+        }
+    }
+    setTimeout(refreshDashboard, 5000);
+</script>
 </body>
 </html>
