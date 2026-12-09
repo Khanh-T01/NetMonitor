@@ -1,7 +1,10 @@
+using NetMonitor.Services;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddRazorPages();
+builder.Services.AddHostedService<NetworkDiscoveryService>();
 
 var app = builder.Build();
 

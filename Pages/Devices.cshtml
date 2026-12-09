@@ -1,0 +1,142 @@
+﻿@page "/thiet-bi"
+@model DevicesModel
+@{
+    ViewData["Title"] = "Quản lý thiết bị";
+    ViewData["Active"] = "devices";
+    var rows = Model.Filtered.ToList();
+}
+
+<div class="devices-page">
+<header class="devices-header">
+    <div>
+        <p class="eyebrow">NETWORK INVENTORY</p>
+        <h1>Thiết bị</h1>
+        <p class="page-subtitle">Theo dõi và kiểm tra tình trạng các thiết bị trong mạng.</p>
+        <span class="monitoring-state"><i></i> Tự động theo dõi mỗi 30 giây</span>
+    </div>
+    <div class="header-actions">
+        <a class="btn secondary" href="/thiet-bi" aria-label="Làm mới danh sách thiết bị">↻ Làm mới</a>
+        <a class="btn primary add-device-link" href="#add-device">+ Thêm thiết bị</a>
+    </div>
+</header>
+
+@if (TempData["Msg"] is string msg)
+{
+    <div class="notice" role="status">@msg</div>
+}
+
+<div class="device-stats">
+    <article class="device-stat total-stat">
+        <span class="stat-icon">▦</span>
+        <div><small>TỔNG THIẾT BỊ</small><strong>@Model.Total</strong><span>Trong danh mục</span></div>
+    </article>
+    <article class="device-stat online-stat">
+        <span class="stat-icon">↗</span>
+        <div><small>ĐANG HOẠT ĐỘNG</small><strong>@Model.Online</strong><span>Sẵn sàng kết nối</span></div>
+    </article>
+    <article class="device-stat offline-stat">
+        <span class="stat-icon">!</span>
+        <div><small>KHÔNG PHẢN HỒI</small><strong>@Model.Offline</strong><span>Cần kiểm tra</span></div>
+    </article>
+</div>
+
+<section class="card panel device-panel">
+    <div class="panel-heading">
+        <div><h2>Danh mục thiết bị</h2><p>@rows.Count thiết bị phù hợp</p></div>
+        <form method="get" class="search">
+            <label class="search-box"><span>⌕</span><input name="q" value="@Model.Q" placeholder="Tìm thiết bị, IP..." aria-label="Tìm thiết bị, IP hoặc vị trí" /></label>
+            <label class="status-filter"><span class="visually-hidden">Lọc trạng thái</span><select asp-for="Status" aria-label="Lọc theo trạng thái">
+                <option value="">Tất cả trạng thái</option>
+                <option value="online">Đang hoạt động</option>
+                <option value="offline">Không phản hồi</option>
+                <option value="unknown">Chưa kiểm tra</option>
+            </select></label>
+            <label class="status-filter"><span class="visually-hidden">Lọc loại thiết bị</span><select asp-for="Category" aria-label="Lọc theo loại thiết bị">
+                <option value="">Tất cả loại thiết bị</option>
+                <option>Router</option><option>Switch</option><option>Access Point</option>
+                <option>Server</option><option>Máy tính</option><option>Máy in</option><option>Khác</option>
+            </select></label>
+            <label class="status-filter"><span class="visually-hidden">Sắp xếp danh sách</span><select asp-for="Sort" aria-label="Sắp xếp danh sách">
+                <option value="name">Tên A–Z</option><option value="ip">Địa chỉ IP</option><option value="latency">Ping nhanh nhất</option>
+            </select></label>
+            <button class="btn primary" type="submit">⌕ Tìm kiếm</button>
+            @if (!string.IsNullOrWhiteSpace(Model.Q) || !string.IsNullOrWhiteSpace(Model.Status) || !string.IsNullOrWhiteSpace(Model.Category) || !string.IsNullOrWhiteSpace(Model.Sort))
+            {
+                <a class="btn secondary" href="/thiet-bi" aria-label="Xóa bộ lọc tìm kiếm">× Xóa lọc</a>
+            }
+        </form>
+        <a class="btn secondary export-link" asp-page-handler="Export">↓ Xuất CSV</a>
+    </div>
+
+    <div class="table-wrap"><table class="device-table">
+        <thead>
+            <tr>
+                <th>THIẾT BỊ</th>
+                <th>LOẠI</th>
+                <th>Địa chỉ IP</th>
+                <th>VỊ TRÍ / PHỤ TRÁCH</th>
+                <th>Trạng thái</th>
+                <th class="actions-heading">Thao tác</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var d in rows)
+            {
+                <tr>
+                    <td><span class="device-name"><span class="device-avatar">@(string.IsNullOrEmpty(d.Name) ? "?" : d.Name[..1].ToUpperInvariant())</span><span><b>@d.Name</b><small>@(d.AutoDiscovered ? "Tự động phát hiện" : "Thiết bị mạng")</small></span></span>@if (!string.IsNullOrWhiteSpace(d.Notes)) { <small class="notes-preview" title="@d.Notes">@d.Notes</small> }</td>
+                    <td><span class="category-badge @d.CategoryKey">@d.Category</span></td>
+                    <td><code class="ip-address">@d.IP</code></td>
+                    <td><span class="location">⌖ @(string.IsNullOrWhiteSpace(d.Room) ? "Chưa gán vị trí" : d.Room)</span><small class="owner-label">@(string.IsNullOrWhiteSpace(d.Owner) ? "Chưa phân công" : d.Owner)</small></td>
+                    <td>
+                        @if (d.Up == null)
+                        {
+                            <span class="pill idle"><i></i> Chưa đo</span>
+                        }
+                        else
+                        {
+                            <span class="pill @(d.Up == true ? "up" : "down")"><i></i> @(d.Up == true ? $"Hoạt động · {d.Rtt} ms" : "Không phản hồi")</span>
+                            <small class="last-check">@(d.LastCheck?.ToString("dd/MM/yyyy HH:mm"))</small>
+                        }
+                    </td>
+                    <td class="actions">
+                        <form method="post" asp-page-handler="Ping" asp-route-id="@d.Id">
+                            <button class="icon-btn" type="submit" title="Kiểm tra kết nối" aria-label="Kiểm tra kết nối của @d.Name">↻ <span>Kiểm tra</span></button>
+                        </form>
+                        <form method="post" asp-page-handler="Delete" asp-route-id="@d.Id" onsubmit="return confirm('Xóa thiết bị này?')">
+                            <button class="icon-btn delete-btn" type="submit" title="Xóa thiết bị" aria-label="Xóa @d.Name">× <span>Xóa</span></button>
+                        </form>
+                        <details class="edit-device">
+                            <summary class="icon-btn" aria-label="Chỉnh sửa @d.Name">✎ <span>Sửa</span></summary>
+                            <form method="post" asp-page-handler="Edit" asp-route-id="@d.Id" class="edit-form">
+                                <label>Tên<input name="name" value="@d.Name" maxlength="100" required /></label>
+                                <label>IPv4<input name="ip" value="@d.IP" required /></label>
+                                <label>Vị trí<input name="room" value="@d.Room" maxlength="150" /></label>
+                                <label>Loại thiết bị<select name="category"><option selected="@(d.Category == "Router")">Router</option><option selected="@(d.Category == "Switch")">Switch</option><option selected="@(d.Category == "Access Point")">Access Point</option><option selected="@(d.Category == "Server")">Server</option><option selected="@(d.Category == "Máy tính")">Máy tính</option><option selected="@(d.Category == "Máy in")">Máy in</option><option selected="@(d.Category == "Khác")">Khác</option></select></label>
+                                <label>Người phụ trách<input name="owner" value="@d.Owner" maxlength="100" /></label>
+                                <label>Ghi chú<textarea name="notes" maxlength="500" rows="2">@d.Notes</textarea></label>
+                                <button class="btn primary" type="submit">Lưu thay đổi</button>
+                            </form>
+                        </details>
+                    </td>
+                </tr>
+            }
+            @if (rows.Count == 0)
+            {
+                <tr><td colspan="6" class="empty">Không có thiết bị phù hợp.</td></tr>
+            }
+        </tbody>
+    </table></div>
+</section>
+
+<section class="card panel add-panel" id="add-device">
+    <div class="add-heading"><span class="plus-icon">+</span><div><h2>Thêm thiết bị mới</h2><p>Nhập thông tin để bắt đầu theo dõi thiết bị.</p></div></div>
+    <form method="post" asp-page-handler="Add" class="add">
+        <label>Tên thiết bị<input name="name" placeholder="Ví dụ: AP thư viện" required /></label>
+        <label>Địa chỉ IPv4<input name="ip" placeholder="192.168.1.1" required /></label>
+        <label>Vị trí<input name="room" placeholder="Tòa nhà / tầng / phòng" /></label>
+        <label>Loại thiết bị<select name="category"><option>Router</option><option>Switch</option><option>Access Point</option><option>Server</option><option>Máy tính</option><option>Máy in</option><option selected>Khác</option></select></label>
+        <label>Người phụ trách<input name="owner" placeholder="Tên nhóm hoặc người phụ trách" maxlength="100" /></label>
+        <label>Ghi chú<input name="notes" placeholder="Thông tin bổ sung" maxlength="500" /></label>
+        <button class="btn primary" type="submit">Lưu thiết bị <span>→</span></button>
+    </form>
+</section>
