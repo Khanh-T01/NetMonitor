@@ -3,23 +3,74 @@
 @{
     Layout = null;
 }
+
 <!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NetMonitor | Dashboard</title>
+
     <style>
-        .device-form { margin: 18px 0; }
-        .device-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; }
-        .device-fields label { display: grid; gap: 4px; }
-        .device-form input:not([type="checkbox"]), .device-form select, .device-form button {
-            min-width: 0; background: #121a2a; color: inherit; padding: 7px 10px;
-            border: 1px solid #425273; border-radius: 6px; font: inherit;
+        * {
+            box-sizing: border-box;
         }
-        .device-form button { background: #424fb1; cursor: pointer; }
-        .device-state { display: inline-flex; align-items: center; gap: 5px; margin: 12px; }
-        .topology g .node-icon { stroke: #121a2a; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+        body {
+            margin: 0;
+            background: #0e1320;
+            color: #edf2fc;
+            font: 16px/1.5 system-ui, sans-serif;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 220px minmax(0, 1fr) 255px;
+            min-height: 100vh;
+        }
+
+        .sidebar, main, aside {
+            padding: 24px;
+        }
+
+        .sidebar, aside {
+            background: #121a2a;
+        }
+
+        h1, h2, p {
+            margin: 0 0 12px;
+        }
+
+        h2 {
+            font-size: 18px;
+        }
+
+        .muted {
+            color: #aab6ce;
+        }
+
+        /* =========================
+                   SIDEBAR
+                   ========================= */
+
+        nav ul, .devices {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        nav li {
+            padding: 10px 12px;
+            margin-bottom: 5px;
+            border-radius: 8px;
+            color: #aab6ce;
+        }
+
+        nav [aria-current="page"] {
+            background: #424fb1;
+            color: white;
+        }
+
         nav .menu-en {
             display: block;
             margin-top: 2px;
@@ -30,294 +81,483 @@
         nav [aria-current="page"] .menu-en {
             color: #e2e6ff;
         }
-        * { box-sizing: border-box; }
 
-        body {
-          margin: 0;
-          background: #0e1320;
-          color: #edf2fc;
-          font: 16px/1.5 system-ui, sans-serif;
-        }
-
-        .layout {
-          display: grid;
-          grid-template-columns: 220px minmax(0, 1fr) 255px;
-          min-height: 100vh;
-        }
-
-        .sidebar, main, aside { padding: 24px; }
-        .sidebar, aside { background: #121a2a; }
-        h1, h2, p { margin: 0 0 12px; }
-        h2 { font-size: 18px; }
-        .muted { color: #aab6ce; }
-
-        nav ul, .devices {
-          list-style: none;
-          padding: 0;
-          margin: 0;
-        }
-
-        nav li {
-          padding: 10px 12px;
-          margin-bottom: 5px;
-          border-radius: 8px;
-          color: #aab6ce;
-        }
-
-        nav [aria-current="page"] {
-          background: #424fb1;
-          color: white;
-        }
+        /* =========================
+                   STATISTICS
+                   ========================= */
 
         .stats {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 10px;
-          margin: 20px 0;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin: 20px 0;
         }
 
         .card {
-          padding: 14px;
-          background: #1b2537;
-          border: 1px solid #2d3c57;
-          border-radius: 12px;
+            padding: 14px;
+            background: #1b2537;
+            border: 1px solid #2d3c57;
+            border-radius: 12px;
         }
 
-        .stats strong { display: block; font-size: 28px; }
-        .online { color: #83dfa6; }
-        .offline { color: #ff919d; }
-
-        .topology { width: 100%; height: auto; display: block; }
-        .topology line { stroke: #6279a8; stroke-width: 3; }
-        .topology circle { fill: #83dfa6; }
-        .topology .down { fill: #ff919d; }
-        .topology text { fill: #edf2fc; text-anchor: middle; font-size: 14px; }
-
-        .network-stats { margin: 16px 0 0; }
-        .network-stats dt { color: #aab6ce; }
-        .network-stats dd { margin: 2px 0 0; font-size: 28px; font-weight: 700; }
-        .network-stats div + div { margin-top: 12px; padding-top: 12px; border-top: 1px solid #2d3c57; }
-
-        .device-actions { display: flex; align-items: center; gap: 8px; }
-        .device-actions button {
-            font: inherit; font-size: 14px; border: 1px solid #6b3c4b;
-            border-radius: 6px; padding: 3px 7px; cursor: pointer;
-            color: #ffb2b9; background: #291e2b;
+        .stats strong {
+            display: block;
+            font-size: 28px;
         }
-        .device-actions button:hover { background: #4c293a; }
+
+        .online {
+            color: #83dfa6;
+        }
+
+        .offline {
+            color: #ff919d;
+        }
+
+        /* =========================
+                   NETWORK TOPOLOGY
+                   ========================= */
+
+        .topology {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+            .topology line {
+                stroke: #6279a8;
+                stroke-width: 3;
+            }
+
+            .topology circle {
+                fill: #83dfa6;
+            }
+
+            .topology .down {
+                fill: #ff919d;
+            }
+
+            .topology text {
+                fill: #edf2fc;
+                text-anchor: middle;
+                font-size: 14px;
+            }
+
+            .topology g .node-icon {
+                stroke: #121a2a;
+                fill: none;
+                stroke-width: 1.6;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+            }
+
+        /* =========================
+                   DEVICE LIST
+                   ========================= */
+
         .devices li {
-          display: flex;
-          justify-content: space-between;
-          gap: 8px;
-          padding: 10px 0;
-          border-bottom: 1px solid #2d3c57;
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 10px 0;
+            border-bottom: 1px solid #2d3c57;
         }
+
+        /* =========================
+                   NETWORK STATISTICS
+                   ========================= */
+
+        .network-stats {
+            margin: 16px 0 0;
+        }
+
+            .network-stats dt {
+                color: #aab6ce;
+            }
+
+            .network-stats dd {
+                margin: 2px 0 0;
+                font-size: 28px;
+                font-weight: 700;
+            }
+
+            .network-stats div + div {
+                margin-top: 12px;
+                padding-top: 12px;
+                border-top: 1px solid #2d3c57;
+            }
+
+        /* =========================
+                   RESPONSIVE
+                   ========================= */
 
         @@media (max-width: 850px) {
-          .layout { grid-template-columns: 190px minmax(0, 1fr); }
-          aside { grid-column: 2; }
-          .sidebar { grid-row: span 2; }
+            .layout {
+                grid-template-columns: 190px minmax(0, 1fr);
+            }
+
+            aside {
+                grid-column: 2;
+            }
+
+            .sidebar {
+                grid-row: span 2;
+            }
         }
 
         @@media (max-width: 560px) {
-          .layout { display: block; }
-          nav ul { display: flex; flex-wrap: wrap; }
-          .sidebar, main, aside { padding: 16px; }
+            .layout {
+                display: block;
+            }
+
+            nav ul {
+                display: flex;
+                flex-wrap: wrap;
+            }
+
+            .sidebar, main, aside {
+                padding: 16px;
+            }
         }
     </style>
 </head>
+
 <body>
+
     <div class="layout">
+
+        <!-- SIDEBAR -->
+
         <div class="sidebar">
+
             <h2>NetMonitor</h2>
+
             <nav aria-label="Các chức năng">
-                <nav aria-label="Các chức năng">
-                    <ul>
-                        <li aria-current="page">
-                            Tổng quan
-                            <span class="menu-en" lang="en">Dashboard</span>
-                        </li>
-                        <li>
-                            Quản lý thiết bị
-                            <span class="menu-en" lang="en">Device Management</span>
-                        </li>
-                        <li>
-                            Sơ đồ mạng
-                            <span class="menu-en" lang="en">Network Topology</span>
-                        </li>
-                        <li>
-                            Giám sát hiệu năng
-                            <span class="menu-en" lang="en">Performance Monitoring</span>
-                        </li>
-                        <li>
-                            Quản lý vị trí
-                            <span class="menu-en" lang="en">Location Management</span>
-                        </li>
-                        <li>
-                            Cảnh báo
-                            <span class="menu-en" lang="en">Alerts</span>
-                        </li>
-                        <li>
-                            Phân tích sự cố
-                            <span class="menu-en" lang="en">Fault Analysis</span>
-                        </li>
-                        <li>
-                            Nhật ký và lịch sử
-                            <span class="menu-en" lang="en">Logs &amp; History</span>
-                        </li>
-                    </ul>
-                </nav>
+
+                <ul>
+                    <li aria-current="page">
+                        Tổng quan
+                        <span class="menu-en" lang="en">
+                            Dashboard
+                        </span>
+                    </li>
+
+                    <li>
+                        Quản lý thiết bị
+                        <span class="menu-en" lang="en">
+                            Device Management
+                        </span>
+                    </li>
+
+                    <li>
+                        Sơ đồ mạng
+                        <span class="menu-en" lang="en">
+                            Network Topology
+                        </span>
+                    </li>
+
+                    <li>
+                        Giám sát hiệu năng
+                        <span class="menu-en" lang="en">
+                            Performance Monitoring
+                        </span>
+                    </li>
+
+                    <li>
+                        Quản lý vị trí
+                        <span class="menu-en" lang="en">
+                            Location Management
+                        </span>
+                    </li>
+
+                    <li>
+                        Cảnh báo
+                        <span class="menu-en" lang="en">
+                            Alerts
+                        </span>
+                    </li>
+
+                    <li>
+                        Phân tích sự cố
+                        <span class="menu-en" lang="en">
+                            Fault Analysis
+                        </span>
+                    </li>
+
+                    <li>
+                        Nhật ký và lịch sử
+                        <span class="menu-en" lang="en">
+                            Logs &amp; History
+                        </span>
+                    </li>
+                </ul>
+
             </nav>
+
         </div>
 
-        <main>
-            <h1>Dashboard</h1>
-            <p class="muted">Tổng quan tình trạng hệ thống</p>
+        <!-- MAIN DASHBOARD -->
 
-            <form method="post" asp-page-handler="AddDevice" class="card device-form">
-                <h2>Thêm thiết bị</h2>
-                <div asp-validation-summary="All" class="offline"></div>
-                <div class="device-fields">
-                    <label>Tên thiết bị<input asp-for="Input.Name" maxlength="100" required></label>
-                    <label>Địa chỉ IP<input asp-for="Input.IpAddress" maxlength="45" required></label>
-                    <label>Loại thiết bị
-                        <select asp-for="Input.Type" required>
-                            <option value="">Chọn loại</option>
-                            @foreach (var type in IndexModel.DeviceTypes)
-                            {
-                                <option value="@type">@type</option>
-                            }
-                        </select>
-                    </label>
-                    <label>Kết nối với
-                        <select asp-for="Input.ConnectedToId" id="connected-device">
-                            <option value="">Chưa nối</option>
-                            @foreach (var node in Model.Nodes)
-                            {
-                                <option value="@node.Id">@node.Name</option>
-                            }
-                        </select>
-                    </label>
-                </div>
-                <label class="device-state"><input asp-for="Input.IsOnline"> Online</label>
-                <button type="submit">Thêm thiết bị</button>
-            </form>
-            <p id="refresh-status" class="offline" role="status" hidden></p>
+        <main>
+
+            <h1>Dashboard</h1>
+
+            <p class="muted">
+                Tổng quan tình trạng hệ thống
+            </p>
+
+            <p id="refresh-status"
+               class="offline"
+               role="status"
+               hidden>
+            </p>
+
+            <!-- THỐNG KÊ THIẾT BỊ -->
+
             <div class="stats" id="device-stats">
-                <div class="card">Tổng thiết bị <strong>@Model.TotalDevices</strong></div>
-                <div class="card">Online <strong class="online">@Model.OnlineDevices</strong></div>
-                <div class="card">Offline <strong class="offline">@Model.OfflineDevices</strong></div>
+
+                <div class="card">
+                    Tổng thiết bị
+
+                    <strong>
+                        @Model.TotalDevices
+                    </strong>
+                </div>
+
+                <div class="card">
+                    Online
+
+                    <strong class="online">
+                        @Model.OnlineDevices
+                    </strong>
+                </div>
+
+                <div class="card">
+                    Offline
+
+                    <strong class="offline">
+                        @Model.OfflineDevices
+                    </strong>
+                </div>
+
             </div>
 
+            <!-- SƠ ĐỒ MẠNG -->
+
             <section class="card">
+
                 <h2>Sơ đồ tổng quan</h2>
-                <svg class="topology" id="network-graph" viewBox="0 0 540 @Model.GraphHeight" role="img"
+
+                <svg class="topology"
+                     id="network-graph"
+                     viewBox="0 0 540 @Model.GraphHeight"
+                     role="img"
                      aria-label="Sơ đồ thiết bị và đường nối trong mạng">
+
+                    <!-- HIỂN THỊ CÁC CẠNH -->
                     @foreach (var link in Model.Links)
                     {
-                        <line x1="@link.From.X" y1="@link.From.Y" x2="@link.To.X" y2="@link.To.Y"
+                        <line x1="@link.From.X"
+                              y1="@link.From.Y"
+                              x2="@link.To.X"
+                              y2="@link.To.Y"
                               stroke-dasharray="@(link.IsActive ? null : "6 5")" />
                     }
+
+                    <!-- HIỂN THỊ CÁC NODE -->
                     @foreach (var node in Model.Nodes)
                     {
                         <g>
-                            <circle class="@(node.IsOnline ? null : "down")" cx="@node.X" cy="@node.Y" r="13" />
-                            <g class="node-icon" transform="translate(@node.X @node.Y)" aria-hidden="true">
+
+                            <circle class="@(node.IsOnline ? null : "down")"
+                                    cx="@node.X"
+                                    cy="@node.Y"
+                                    r="13" />
+
+                            <g class="node-icon"
+                               transform="translate(@node.X @node.Y)"
+                               aria-hidden="true">
+
                                 @switch (node.Type)
                                 {
                                     case "Router":
                                     case "Access Point":
+
                                         <path d="M-7 -3 Q0 -9 7 -3 M-4 0 Q0 -4 4 0 M-1 3 Q0 2 1 3" />
+
                                         break;
+
                                     case "Switch":
                                     case "Máy chủ":
+
                                         <path d="M-7 -5 H7 V5 H-7 Z M-7 0 H7 M-4 -2 H-3 M-4 3 H-3" />
+
                                         break;
+
                                     default:
+
                                         <path d="M-7 -5 H7 V3 H-7 Z M0 3 V6 M-4 6 H4" />
+
                                         break;
                                 }
+
                             </g>
-                            <text x="@node.X" y="@(node.Y + 33)">@node.Name</text>
+
+                            <text x="@node.X"
+                                  y="@(node.Y + 33)">
+                                @node.Name
+                            </text>
+
                         </g>
                     }
+
                 </svg>
+
             </section>
+
         </main>
 
+        <!-- RIGHT SIDEBAR -->
+
         <aside aria-labelledby="devices-title">
-            <h2 id="devices-title">Thiết bị trong mạng</h2>
-            <form method="post" asp-page-handler="DeleteDevice" id="delete-device"></form>
-            @if (Model.DeleteNotice is { } notice)
-            {
-                <p role="status">@notice</p>
-            }
+
+            <h2 id="devices-title">
+                Thiết bị trong mạng
+            </h2>
+
+            <!-- DANH SÁCH THIẾT BỊ -->
+
             <ul class="devices" id="device-list">
+
                 @foreach (var node in Model.Nodes)
                 {
                     <li>
-                        <span>@node.Name</span>
-                        <div class="device-actions">
-                            <span class="@(node.IsOnline ? "online" : "offline")">@(node.IsOnline ? "Online" : "Offline")</span>
-                            <button type="submit" form="delete-device" name="deviceId" value="@node.Id"
-                                    data-device-name="@node.Name" aria-label="Xóa @node.Name">Xóa</button>
-                        </div>
+
+                        <span>
+                            @node.Name
+                        </span>
+
+                        <span class="@(node.IsOnline ? "online" : "offline")">
+
+                            @(node.IsOnline ? "Online" : "Offline")
+
+                        </span>
+
                     </li>
                 }
+
             </ul>
-            <dl class="card network-stats" id="network-stats" aria-label="Thống kê mạng">
+
+            <!-- THỐNG KÊ KẾT NỐI -->
+
+            <dl class="card network-stats"
+                id="network-stats"
+                aria-label="Thống kê mạng">
+
                 <div>
-                    <dt lang="en">Total Nodes</dt>
-                    <dd>@Model.TotalDevices</dd>
+
+                    <dt lang="en">
+                        Total Nodes
+                    </dt>
+
+                    <dd>
+                        @Model.TotalDevices
+                    </dd>
+
                 </div>
+
                 <div>
-                    <dt lang="en">Connections</dt>
-                    <dd>@Model.TotalConnections</dd>
-                    <small class="muted">@Model.ActiveConnections đang hoạt động</small>
+
+                    <dt lang="en">
+                        Connections
+                    </dt>
+
+                    <dd>
+                        @Model.TotalConnections
+                    </dd>
+
+                    <small class="muted">
+                        @Model.ActiveConnections đang hoạt động
+                    </small>
+
                 </div>
+
             </dl>
+
         </aside>
+
     </div>
-<script>
-    document.getElementById('delete-device').addEventListener('submit', event => {
-        const name = event.submitter?.dataset.deviceName;
-        if (!name || !confirm('Xóa ' + name + ' và các đường nối của thiết bị này?')) {
-            event.preventDefault();
-        }
-    });
 
-    async function refreshDashboard() {
-        const status = document.getElementById('refresh-status');
-        try {
-            const response = await fetch(window.location.pathname, { cache: 'no-store' });
-            if (!response.ok) throw new Error('Dashboard request failed');
-            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-            const sections = ['device-stats', 'network-graph', 'device-list', 'network-stats', 'connected-device'];
-            if (sections.some(id => !page.getElementById(id))) throw new Error('Dashboard content missing');
+    <!-- TỰ ĐỘNG CẬP NHẬT DASHBOARD -->
 
-            for (const id of sections) {
-                const current = document.getElementById(id);
-                const fresh = page.getElementById(id);
-                if (current.innerHTML === fresh.innerHTML || current.contains(document.activeElement)) continue;
+    <script>
 
-                if (id === 'connected-device') {
-                    if (document.activeElement === current) continue;
-                    const selected = current.value;
-                    current.replaceChildren(...fresh.childNodes);
-                    current.value = [...current.options].some(option => option.value === selected) ? selected : '';
-                } else {
+        async function refreshDashboard() {
+
+            const status = document.getElementById('refresh-status');
+
+            try {
+
+                const response = await fetch(
+                    window.location.pathname,
+                    {
+                        cache: 'no-store'
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error('Dashboard request failed');
+                }
+
+                const page = new DOMParser().parseFromString(
+                    await response.text(),
+                    'text/html'
+                );
+
+                const sections = [
+                    'device-stats',
+                    'network-graph',
+                    'device-list',
+                    'network-stats'
+                ];
+
+                if (sections.some(id => !page.getElementById(id))) {
+                    throw new Error('Dashboard content missing');
+                }
+
+                for (const id of sections) {
+
+                    const current = document.getElementById(id);
+
+                    const fresh = page.getElementById(id);
+
+                    if (
+                        current.innerHTML === fresh.innerHTML ||
+                        current.contains(document.activeElement)
+                    ) {
+                        continue;
+                    }
+
                     current.replaceWith(fresh);
                 }
+
+                status.hidden = true;
+
+            } catch {
+
+                status.textContent =
+                    'Chưa cập nhật được dữ liệu. Dashboard sẽ thử lại.';
+
+                status.hidden = false;
+
+            } finally {
+
+                setTimeout(refreshDashboard, 5000);
             }
-            status.hidden = true;
-        } catch {
-            status.textContent = 'Chưa cập nhật được dữ liệu. Dashboard sẽ thử lại.';
-            status.hidden = false;
-        } finally {
-            setTimeout(refreshDashboard, 5000);
         }
-    }
-    setTimeout(refreshDashboard, 5000);
-</script>
+
+        setTimeout(refreshDashboard, 5000);
+
+    </script>
+
 </body>
 </html>
